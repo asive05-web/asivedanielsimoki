@@ -1,0 +1,59 @@
+/* ==========================================================================
+   Design tokens: Switchboard
+   Navy and gold from the current asivedanielsimoki site, with patch-cable accents.
+   ========================================================================== */
+:root {
+    /* Surfaces */
+    --bg:        #0F1E3A;
+    --bg-alt:    #0C1830;
+    --panel:     #16294F;
+    --panel-2:   #1A2F57;
+    --line:      #243B66;
+    --line-2:    #2F4A7A;
+    --alu:       #C9D2E0;
+
+    /* Text (all >= 4.5:1 on --bg and --panel) */
+    --text:      #EEF1F6;
+    --muted:     #A9B4C7;
+    --dim:       #8E9BB3;
+
+    /* Signal + cable colours */
+    --signal:    #C0943B;
+    --signal-hi: #D4AA55;
+    --signal-ink:#0F1E3A;
+    --red:       #E5484D;
+    --teal:      #2EC4B6;
+    --cream:     #EDE6D6;
+
+    /* Type */
+    --font-sans: "Instrument Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+    --fs-xs:   0.75rem;
+    --fs-sm:   0.875rem;
+    --fs-base: 1rem;
+    --fs-md:   1.125rem;
+    --fs-lg:   clamp(1.25rem, 1.1rem + 0.6vw, 1.5rem);
+    --fs-xl:   clamp(1.75rem, 1.35rem + 1.6vw, 2.75rem);
+    --fs-hero: clamp(2.5rem, 1.6rem + 4.4vw, 5.5rem);
+
+    /* Space */
+    --s-1: 4px;  --s-2: 8px;  --s-3: 12px; --s-4: 16px; --s-5: 24px;
+    --s-6: 32px; --s-7: 48px; --s-8: 64px; --s-9: 96px;
+    --section-y: clamp(72px, 6vw + 40px, 140px);
+    --gutter: clamp(20px, 5vw, 48px);
+    --container: 1240px;
+
+    /* Shape + depth */
+    --radius-sm: 6px;
+    --radius:    10px;
+    --radius-lg: 16px;
+    --shadow:    0 1px 0 rgba(255,255,255,0.04) inset, 0 20px 40px -24px rgba(0,0,0,0.8);
+
+    /* Motion */
+    --ease-out: cubic-bezier(.2,.7,.2,1);
+    --dur-fast: 150ms;
+    --dur:      260ms;
+
+    --header-h: 64px;
+}

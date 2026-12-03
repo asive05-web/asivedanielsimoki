@@ -1,0 +1,267 @@
+/* ==========================================================================
+   Layout: container, header/nav, hero, sections, footer
+   Breakpoints: 600 (large phone), 960 (tablet -> desktop nav), 1100 (wide)
+   ========================================================================== */
+.container {
+    width: 100%;
+    max-width: var(--container);
+    margin-inline: auto;
+    padding-inline: var(--gutter);
+}
+
+/* ---------------- Header ---------------- */
+.site-header {
+    position: fixed;
+    inset: 0 0 auto 0;
+    z-index: 100;
+    height: var(--header-h);
+    background: rgba(15, 30, 58, 0.96);
+    border-bottom: 1px solid var(--line);
+}
+.header-inner {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s-5);
+}
+
+.brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    text-decoration: none;
+    font-family: var(--font-mono);
+    font-weight: 500;
+    font-size: var(--fs-sm);
+    letter-spacing: 0.14em;
+    min-height: 44px;
+}
+.brand-name span { color: var(--signal); }
+
+/* Mobile-first nav: toggle + full-screen panel */
+.menu-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 0 14px;
+    background: var(--panel);
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius-sm);
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    cursor: pointer;
+}
+.menu-toggle-bars,
+.menu-toggle-bars::before,
+.menu-toggle-bars::after {
+    display: block;
+    width: 16px; height: 2px;
+    background: currentColor;
+    border-radius: 2px;
+    transition: transform var(--dur) var(--ease-out), opacity var(--dur-fast);
+}
+.menu-toggle-bars { position: relative; }
+.menu-toggle-bars::before, .menu-toggle-bars::after { content: ""; position: absolute; left: 0; }
+.menu-toggle-bars::before { top: -5px; }
+.menu-toggle-bars::after  { top: 5px; }
+.menu-toggle[aria-expanded="true"] .menu-toggle-bars { background: transparent; }
+.menu-toggle[aria-expanded="true"] .menu-toggle-bars::before { transform: translateY(5px) rotate(45deg); }
+.menu-toggle[aria-expanded="true"] .menu-toggle-bars::after  { transform: translateY(-5px) rotate(-45deg); }
+
+.nav-panel {
+    position: fixed;
+    inset: var(--header-h) 0 0 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-6);
+    padding: var(--s-6) var(--gutter) var(--s-7);
+    background: var(--bg);
+    overflow-y: auto;
+}
+/* Hidden only once JS is running; without JS the panel renders as a plain list */
+.js .nav-panel:not(.is-open) { display: none; }
+.no-js .menu-toggle { display: none; }
+.no-js .nav-panel { position: static; padding: 0; background: none; }
+
+.nav-list { display: grid; }
+.nav-list a {
+    display: flex;
+    align-items: baseline;
+    gap: var(--s-4);
+    padding: 18px 0;
+    border-bottom: 1px solid var(--line);
+    font-size: var(--fs-xl);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    text-decoration: none;
+}
+.nav-index {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    font-weight: 400;
+    letter-spacing: 0.1em;
+    color: var(--dim);
+}
+.nav-list a[aria-current="true"] .nav-index { color: var(--signal); }
+.nav-cv { align-self: flex-start; }
+
+body.nav-locked { overflow: hidden; }
+
+/* Without JavaScript there is no menu button: on narrow screens the header
+   joins the page flow and the nav becomes a compact, wrapping row of links. */
+@media (max-width: 959px) {
+    .no-js .site-header { position: static; height: auto; }
+    .no-js .header-inner { flex-wrap: wrap; padding-block: 8px; gap: 0 var(--s-5); }
+    .no-js .primary-nav { width: 100%; }
+    .no-js .nav-panel { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 16px; }
+    .no-js .nav-list { display: flex; flex-wrap: wrap; gap: 0 16px; }
+    .no-js .nav-list a { align-items: center; min-height: 44px; padding: 0; border: 0; font-size: var(--fs-sm); font-weight: 500; letter-spacing: 0; }
+    .no-js .hero { padding-top: clamp(32px, 6vw, 72px); }
+}
+
+@media (min-width: 960px) {
+    .menu-toggle { display: none; }
+    .nav-panel,
+    .js .nav-panel:not(.is-open) {
+        position: static;
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: var(--s-5);
+        padding: 0;
+        background: none;
+        overflow: visible;
+    }
+    .nav-list { display: flex; gap: var(--s-1); }
+    .nav-list a {
+        align-items: center;
+        gap: 6px;
+        min-height: 44px;
+        padding: 0 12px;
+        border: 0;
+        border-radius: var(--radius-sm);
+        font-size: var(--fs-sm);
+        font-weight: 500;
+        letter-spacing: 0;
+        color: var(--muted);
+        transition: color var(--dur-fast), background-color var(--dur-fast);
+    }
+    .nav-list a:hover { color: var(--text); background: var(--panel); }
+    .nav-list a[aria-current="true"] { color: var(--text); }
+}
+
+/* ---------------- Hero ---------------- */
+.hero {
+    position: relative;
+    padding-top: calc(var(--header-h) + clamp(40px, 6vw, 96px));
+    padding-bottom: var(--section-y);
+    border-bottom: 1px solid var(--line);
+    background:
+        radial-gradient(60% 50% at 80% 40%, rgba(192,148,59,0.07), transparent 70%),
+        linear-gradient(var(--bg), var(--bg));
+}
+.hero-grid {
+    display: grid;
+    gap: clamp(40px, 6vw, 72px);
+    align-items: center;
+}
+.hero-copy { max-width: 640px; }
+.hero-stage {
+    width: 100%;
+    max-width: 520px;
+    margin-inline: auto;
+}
+.hero-visual { position: relative; width: 100%; }
+
+/* Tablet (600-1099): single column. The rack sits below the text at a capped
+   size, so the copy and the visual never compete for the same width. */
+@media (min-width: 600px) and (max-width: 1099px) {
+    .hero-stage { max-width: 440px; }
+}
+@media (min-width: 1100px) {
+    .hero-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); }
+    .hero-stage { max-width: none; }
+}
+
+/* ---------------- Sections ---------------- */
+.section {
+    padding-block: var(--section-y);
+    border-bottom: 1px solid var(--line);
+}
+.section-alt { background: var(--bg-alt); }
+
+.section-head {
+    max-width: 760px;
+    margin-bottom: clamp(36px, 5vw, 64px);
+}
+
+/* About */
+.about-grid {
+    display: grid;
+    gap: clamp(32px, 5vw, 64px);
+}
+.about-photo { max-width: 360px; }
+@media (min-width: 820px) {
+    .about-grid { grid-template-columns: minmax(240px, 340px) minmax(0, 1fr); align-items: start; }
+    .about-photo { max-width: none; }
+}
+
+/* Work */
+.work-list { display: grid; gap: clamp(28px, 4vw, 48px); }
+
+/* Capabilities */
+.cap-groups {
+    display: grid;
+    gap: var(--s-5);
+}
+@media (min-width: 820px) {
+    .cap-build { grid-area: build; }
+    .cap-connect { grid-area: connect; }
+    .cap-grow { grid-area: grow; }
+    .cap-design { grid-area: design; }
+    .cap-groups {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-areas: "build connect" "grow design";
+    }
+}
+/* Build runs down the left; the other three fill the right, so the columns end level. */
+@media (min-width: 1100px) {
+    .cap-groups {
+        grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1fr);
+        grid-template-areas: "build connect connect" "build grow design";
+    }
+}
+
+/* Contact */
+.contact-grid { display: grid; gap: var(--s-6); }
+.contact .section-head { margin-bottom: 0; }
+@media (min-width: 1000px) {
+    .contact-grid { grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); align-items: start; }
+}
+
+/* ---------------- Footer ---------------- */
+.site-footer {
+    padding-block: var(--s-6);
+    color: var(--muted);
+    font-size: var(--fs-sm);
+}
+.footer-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s-3) var(--s-6);
+}
+.footer-top {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    color: var(--text);
+    text-decoration: none;
+}
+.footer-top:hover { color: var(--signal); }
