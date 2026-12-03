@@ -36,7 +36,7 @@ function initScene() {
     });
 }
 
-// The About photo becomes a live oscilloscope portrait (Canvas 2D).
+// The About photo becomes a dissolving point portrait when WebGL works.
 // Loaded only as the photo nears the screen; the plain photo stays otherwise.
 function initPortrait() {
     const frame = document.querySelector('[data-portrait]');
@@ -44,6 +44,7 @@ function initPortrait() {
     const io = new IntersectionObserver((entries) => {
         if (!entries.some((e) => e.isIntersecting)) return;
         io.disconnect();
+        if (!webglAvailable()) return; // the plain photo stays
         import('./scene/portrait.js')
             .then((m) => m.mountPortrait(frame, { reducedMotion }))
             .catch(() => { /* the photo stays */ });

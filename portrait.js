@@ -1,10 +1,77 @@
-// Oscilloscope portrait: the About photo drawn as ~80 live signal traces.
-// Each trace rises with the light and shape of the face (from a cut-out of the
-// photo) and is coloured gold by it. On arrival the traces draw left to right
-// with a bright beam at their tip. A signal always runs through them. The
-// cursor parts the lines and shows the real photo inside a gold lens; a click
-// or tap sends a pulse through every line. Canvas 2D: no WebGL needed.
+// Dissolving portrait: the original About photo, rebuilt from tens of
+// thousands of points of light. When it scrolls into view the points stream
+// in from the side like a signal on a cable and draw the photo top to bottom.
+// Once settled it is the real photo. The cursor dissolves the points near it
+// (they drift apart, lift toward the viewer and glow), the portrait turns
+// slightly in 3D with the pointer, and a click or tap sends a ripple through it.
 // The <img> underneath stays as the accessible image and the fallback.
+import * as THREE from 'three';
+
+const PLANE_W = 4;
+const PLANE_H = 5;
+const CAM_Z = 9.6;
+
+const vertex = /* glsl */ `
+uniform float uProgress;
+uniform float uTime;
+uniform vec2  uMouse;
+uniform float uMouseOn;
+uniform vec3  uRipple;     // xy = origin, z = start time
+uniform float uSize;
+uniform float uPixelRatio;
+attribute vec3 aColor;
+attribute float aSeed;
+attribute float aRow;      // 0 at the top of the photo, 1 at the bottom
+varying vec3 vColor;
+varying float vAlpha;
+
+void main() {
+    // Scan order: rows arrive top to bottom. At uProgress = 1 every point has arrived.
+    float t = clamp(uProgress * 1.9 - aRow * 0.7 - aSeed * 0.2, 0.0, 1.0);
+    float e = 1.0 - pow(1.0 - t, 3.0);
+
+    // The signal enters from the lower right, curves, and settles in place.
+    vec3 home = position;
+    vec3 start = vec3(3.6 + aSeed * 2.2, -3.2 + aSeed * 1.2, 1.2 + aSeed * 1.5);
+    vec3 bend  = vec3(home.x + 2.0, home.y - 0.4, home.z + 1.8);
+    vec3 p = mix(mix(start, bend, e), mix(bend, home, e), e);
+
+    // Idle shimmer
+    p.z += sin(uTime * 1.4 + aSeed * 40.0) * 0.012;
+
+    // Cursor: points near it dissolve - they drift apart in their own
+    // directions, lift toward the viewer and glow - then settle back.
+    vec2 d = p.xy - uMouse;
+    float r = length(d);
+    float f = smoothstep(0.85, 0.0, r) * uMouseOn * e;
+    float a = aSeed * 6.2831 + uTime * 0.6;
+    p.xy += d * f * 0.3 + vec2(cos(a), sin(a)) * f * 0.18;
+    p.z  += f * (0.35 + aSeed * 0.5);
+
+    // Click ripple: a ring that travels outward and fades.
+    float age = uTime - uRipple.z;
+    float rr = length(home.xy - uRipple.xy);
+    float wave = age > 0.0 ? exp(-pow((rr - age * 3.4) * 2.6, 2.0)) * exp(-age * 1.1) : 0.0;
+    p.z += wave * 0.45;
+
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    gl_Position = projectionMatrix * mv;
+    // Dissolving points shrink a little so the gaps show the dark panel.
+    gl_PointSize = uSize * uPixelRatio * (1.0 + wave * 0.35 - f * 0.35) * (${CAM_Z.toFixed(1)} / -mv.z);
+
+    vec3 gold = vec3(0.83, 0.67, 0.33);
+    vColor = mix(gold * 1.2, aColor, e) + wave * vec3(0.18, 0.13, 0.04) + f * vec3(0.22, 0.16, 0.05);
+    vAlpha = smoothstep(0.0, 0.15, t);
+}`;
+
+const fragment = /* glsl */ `
+varying vec3 vColor;
+varying float vAlpha;
+void main() {
+    if (length(gl_PointCoord - 0.5) > 0.5) discard;
+    // Solid discs: when settled they overlap into the clean photo.
+    gl_FragColor = vec4(vColor, vAlpha);
+}`;
 
 function loadImage(src) {
     return new Promise((resolve, reject) => {
@@ -15,249 +82,148 @@ function loadImage(src) {
     });
 }
 
-const lerp = (a, b, t) => a + (b - a) * t;
-const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+// Samples the whole photo (background included) into point positions and colours.
+function buildGeometry(img, cols) {
+    const rows = Math.round((cols * PLANE_H) / PLANE_W);
+    const c = document.createElement('canvas');
+    c.width = cols;
+    c.height = rows;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0, cols, rows);
+    const px = ctx.getImageData(0, 0, cols, rows).data;
 
-// Steel blue in the shadows, through gold, to cream in the highlights.
-const STOPS = [
-    [0.0, [70, 96, 146]],
-    [0.3, [128, 110, 88]],
-    [0.55, [200, 156, 66]],
-    [0.78, [236, 202, 128]],
-    [1.0, [252, 244, 222]],
-];
-function gold(l) {
-    for (let i = 1; i < STOPS.length; i++) {
-        if (l <= STOPS[i][0]) {
-            const [p0, c0] = STOPS[i - 1], [p1, c1] = STOPS[i];
-            const t = (l - p0) / (p1 - p0);
-            return [lerp(c0[0], c1[0], t), lerp(c0[1], c1[1], t), lerp(c0[2], c1[2], t)];
+    const count = cols * rows;
+    const pos = new Float32Array(count * 3);
+    const col = new Float32Array(count * 3);
+    const seed = new Float32Array(count);
+    const row = new Float32Array(count);
+    let n = 0;
+    for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+            const i = (y * cols + x) * 4;
+            const r = px[i] / 255, g = px[i + 1] / 255, b = px[i + 2] / 255;
+            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+            const nx = (x + 0.5) / cols - 0.5;
+            const ny = 0.5 - (y + 0.5) / rows;
+            // A little jitter breaks up the grid, so the dots never form stripes on screen.
+            const jx = (Math.random() - 0.5) * 0.35 / cols;
+            const jy = (Math.random() - 0.5) * 0.35 / rows;
+            // Gentle relief: a soft dome around the head and shoulders.
+            const dome = Math.max(0, 1 - (nx * nx) / 0.16 - ((ny - 0.18) * (ny - 0.18)) / 0.45);
+            pos[n * 3] = (nx + jx) * PLANE_W;
+            pos[n * 3 + 1] = (ny + jy) * PLANE_H;
+            pos[n * 3 + 2] = dome * 0.2 + (lum - 0.5) * 0.06;
+            col[n * 3] = r; col[n * 3 + 1] = g; col[n * 3 + 2] = b; // the photo's own colours
+            seed[n] = Math.random();
+            row[n] = y / rows;
+            n++;
         }
     }
-    return STOPS[STOPS.length - 1][1];
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
+    geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
+    geo.setAttribute('aRow', new THREE.BufferAttribute(row, 1));
+    return { geo, cols };
 }
 
 export async function mountPortrait(frame, { reducedMotion = false } = {}) {
     const imgEl = frame.querySelector('img');
-    const [cut, photo] = await Promise.all([
-        loadImage(frame.dataset.portrait),
-        loadImage(imgEl.currentSrc || imgEl.src),
-    ]);
+    const img = await loadImage(imgEl.currentSrc || imgEl.src);
     const mobile = window.matchMedia('(max-width: 699px), (pointer: coarse)').matches;
-    const ROWS = mobile ? 62 : 82;
-    const STEPS = mobile ? 120 : 170;
 
-    // ---- luminance + coverage grid from the cut-out (drives the line heights) ----
-    const GW = 120, GH = 150;
-    const g = document.createElement('canvas');
-    g.width = GW; g.height = GH;
-    const gctx = g.getContext('2d', { willReadFrequently: true });
-    gctx.drawImage(cut, 0, 0, GW, GH);
-    const gpx = gctx.getImageData(0, 0, GW, GH).data;
-    const field = new Float32Array(GW * GH);
-    for (let i = 0; i < GW * GH; i++) {
-        const a = gpx[i * 4 + 3] / 255;
-        const l = (0.299 * gpx[i * 4] + 0.587 * gpx[i * 4 + 1] + 0.114 * gpx[i * 4 + 2]) / 255;
-        // The body always lifts a little; brighter areas (skin, shirt) lift more.
-        field[i] = a * (0.35 + 0.65 * l);
-    }
-    const sample = (u, v) => {
-        const x = Math.min(GW - 1, Math.max(0, (u * GW) | 0));
-        const y = Math.min(GH - 1, Math.max(0, (v * GH) | 0));
-        return field[y * GW + x];
-    };
-
-    // ---- canvases ----
     const canvas = document.createElement('canvas');
     canvas.className = 'photo-signal-canvas';
     canvas.setAttribute('aria-hidden', 'true');
     frame.appendChild(canvas);
-    const ctx = canvas.getContext('2d');
-    const layer = document.createElement('canvas'); // body traces, coloured by the tint
-    const lctx = layer.getContext('2d');
-    const tint = document.createElement('canvas'); // gold-graded cut-out at display size
-    const tctx = tint.getContext('2d', { willReadFrequently: true });
 
-    let W = 1, H = 1, dpr = 1, spacing = 1;
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: 'low-power' });
+    renderer.setClearColor(0x000000, 0);
+    renderer.outputColorSpace = THREE.LinearSRGBColorSpace; // colours are already sRGB from the photo
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(30, PLANE_W / PLANE_H, 0.1, 50);
+    camera.position.set(0, 0, CAM_Z);
 
-    const state = {
-        t: 0,
-        intro: reducedMotion ? 1 : 0,
-        started: reducedMotion,
-        mx: -1e4, my: -1e4,
-        tx: -1e4, ty: -1e4,
-        lens: 0, lensTarget: 0,
-        holdUntil: 0,
-        pulseAt: -100, px: 0, py: 0,
+    const { geo, cols } = buildGeometry(img, mobile ? 140 : 200);
+    const uniforms = {
+        uProgress: { value: reducedMotion ? 1 : 0 },
+        uTime: { value: 0 },
+        uMouse: { value: new THREE.Vector2(99, 99) },
+        uMouseOn: { value: 0 },
+        uRipple: { value: new THREE.Vector3(0, 0, -100) },
+        uSize: { value: 1 },
+        uPixelRatio: { value: 1 },
     };
+    const material = new THREE.ShaderMaterial({ vertexShader: vertex, fragmentShader: fragment, uniforms, transparent: true, depthWrite: false });
+    const points = new THREE.Points(geo, material);
+    points.frustumCulled = false;
+    const group = new THREE.Group();
+    group.add(points);
+    scene.add(group);
 
-    function buildTint() {
-        tint.width = W; tint.height = H;
-        tctx.clearRect(0, 0, W, H);
-        tctx.drawImage(cut, 0, 0, W, H);
-        const im = tctx.getImageData(0, 0, W, H);
-        const d = im.data;
-        for (let i = 0; i < d.length; i += 4) {
-            const l = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255;
-            const [r, gg, b] = gold(Math.pow(l, 0.85));
-            d[i] = r; d[i + 1] = gg; d[i + 2] = b;
-        }
-        tctx.putImageData(im, 0, 0);
-    }
+    let running = false;
+    const render = () => renderer.render(scene, camera);
 
     function resize() {
         const w = frame.clientWidth, h = frame.clientHeight;
         if (!w || !h) return;
-        dpr = Math.min(window.devicePixelRatio || 1, 2);
-        W = Math.round(w * dpr); H = Math.round(h * dpr);
-        canvas.width = layer.width = W;
-        canvas.height = layer.height = H;
-        spacing = H / (ROWS + 1);
-        buildTint();
-        draw(state.t, true);
-    }
-
-    // Vertical offset of a trace point: relief from the face, the running signal,
-    // the cursor parting the lines, and the click pulse.
-    function offset(x, y0, u, v, t, row) {
-        const lift = sample(u, v);
-        let dy = -lift * spacing * 2.3;
-        if (!reducedMotion) {
-            dy += Math.sin(u * 14 + t * 2.4 + row * 0.35) * spacing * 0.12 * (0.4 + lift * 2);
-            if (state.lens > 0.01) {
-                const dx = x - state.mx, dyc = y0 - state.my;
-                const R = spacing * 7.5;
-                const k = Math.exp(-(dx * dx + dyc * dyc) / (R * R));
-                dy += Math.sign(dyc || 1) * k * spacing * 3.2 * state.lens;
-            }
-            const age = t - state.pulseAt;
-            if (age > 0 && age < 2.5) {
-                const dist = Math.hypot(x - state.px, y0 - state.py);
-                const front = age * W * 0.9;
-                const band = Math.exp(-Math.pow((dist - front) / (spacing * 3), 2));
-                dy += Math.sin((dist - front) / (spacing * 1.2)) * band * spacing * 1.8 * (1 - age / 2.5);
-            }
-        }
-        return dy;
-    }
-
-    function draw(t, force) {
-        if (!force && !state.started) return;
-        ctx.clearRect(0, 0, W, H);
-        lctx.clearRect(0, 0, W, H);
-
-        const lw = Math.max(1, 1.15 * dpr);
-        const bg = new Path2D();
-        const body = new Path2D();
-        const beams = [];
-
-        for (let r = 0; r < ROWS; r++) {
-            const v = (r + 1) / (ROWS + 1);
-            const y0 = v * H;
-            // Intro: each row traces left to right, rows staggered top to bottom.
-            const reveal = clamp01(state.intro * 1.8 - (r / ROWS) * 0.8);
-            if (reveal <= 0) continue;
-            const last = Math.max(1, Math.round(STEPS * reveal));
-            let x = 0, y = y0 + offset(0, y0, 0, v, t, r);
-            bg.moveTo(x, y); body.moveTo(x, y);
-            for (let s = 1; s <= last; s++) {
-                const u = s / STEPS;
-                x = u * W;
-                y = y0 + offset(x, y0, u, v, t, r);
-                bg.lineTo(x, y); body.lineTo(x, y);
-            }
-            if (reveal < 1) beams.push([x, y]);
-        }
-
-        // Faint traces across the whole panel.
-        ctx.lineWidth = lw * 0.8;
-        ctx.strokeStyle = 'rgba(122, 150, 200, 0.16)';
-        ctx.stroke(bg);
-
-        // Body traces, coloured by the gold-graded photo (only where the person is).
-        lctx.globalCompositeOperation = 'source-over';
-        lctx.lineWidth = lw * 1.3;
-        lctx.strokeStyle = '#fff';
-        lctx.lineJoin = 'round';
-        lctx.stroke(body);
-        lctx.globalCompositeOperation = 'source-in';
-        lctx.drawImage(tint, 0, 0);
-        ctx.save();
-        ctx.shadowColor = 'rgba(212, 170, 85, 0.45)';
-        ctx.shadowBlur = 6 * dpr;
-        ctx.drawImage(layer, 0, 0);
-        ctx.restore();
-
-        // Beam heads while tracing in.
-        if (beams.length) {
-            ctx.save();
-            ctx.fillStyle = '#FFF3D0';
-            ctx.shadowColor = 'rgba(243, 208, 107, 0.95)';
-            ctx.shadowBlur = 10 * dpr;
-            for (const [bx, by] of beams) {
-                ctx.beginPath();
-                ctx.arc(bx, by, 1.6 * dpr, 0, Math.PI * 2);
-                ctx.fill();
-            }
-            ctx.restore();
-        }
-
-        // Lens: the real photo inside a gold ring.
-        if (state.lens > 0.01) {
-            const R = Math.min(W, H) * 0.2 * (0.6 + 0.4 * state.lens);
-            ctx.save();
-            ctx.globalAlpha = state.lens;
-            ctx.beginPath();
-            ctx.arc(state.mx, state.my, R, 0, Math.PI * 2);
-            ctx.clip();
-            ctx.drawImage(photo, 0, 0, W, H); // same 4:5 framing as the cut-out
-            ctx.restore();
-            ctx.save();
-            ctx.globalAlpha = state.lens;
-            ctx.strokeStyle = '#D4AA55';
-            ctx.lineWidth = 1.5 * dpr;
-            ctx.shadowColor = 'rgba(212, 170, 85, 0.8)';
-            ctx.shadowBlur = 12 * dpr;
-            ctx.beginPath();
-            ctx.arc(state.mx, state.my, R, 0, Math.PI * 2);
-            ctx.stroke();
-            ctx.shadowBlur = 0;
-            for (let i = 0; i < 4; i++) {
-                const a = (i * Math.PI) / 2;
-                ctx.beginPath();
-                ctx.moveTo(state.mx + Math.cos(a) * (R + 3 * dpr), state.my + Math.sin(a) * (R + 3 * dpr));
-                ctx.lineTo(state.mx + Math.cos(a) * (R + 9 * dpr), state.my + Math.sin(a) * (R + 9 * dpr));
-                ctx.stroke();
-            }
-            ctx.restore();
-        }
+        const dpr = Math.min(window.devicePixelRatio || 1, mobile ? 1.75 : 2);
+        renderer.setPixelRatio(dpr);
+        renderer.setSize(w, h, false);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        uniforms.uPixelRatio.value = dpr;
+        // Dot diameter above the sample spacing so the settled photo reads as solid.
+        uniforms.uSize.value = (w / cols) * 1.6;
+        if (!running) render();
     }
 
     // ---- pointer ----
-    function toLocal(e) {
+    const ray = new THREE.Raycaster();
+    const ndc = new THREE.Vector2();
+    const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+    const hit = new THREE.Vector3();
+    const target = new THREE.Vector2(99, 99);
+    const tilt = { x: 0, y: 0, tx: 0, ty: 0 };
+    let mouseOn = 0;
+    let hovering = false;
+    let holdUntil = 0;
+
+    function toPlane(e) {
         const r = canvas.getBoundingClientRect();
-        return [(e.clientX - r.left) * dpr, (e.clientY - r.top) * dpr];
+        ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+        ray.setFromCamera(ndc, camera);
+        if (!ray.ray.intersectPlane(plane, hit)) return null;
+        group.worldToLocal(hit);
+        return { x: hit.x, y: hit.y, nx: ndc.x, ny: ndc.y };
     }
     function onMove(e) {
         if (e.pointerType !== 'mouse') return;
-        [state.tx, state.ty] = toLocal(e);
-        if (state.mx < -1e3) { state.mx = state.tx; state.my = state.ty; }
-        state.lensTarget = 1;
+        const p = toPlane(e);
+        if (!p) return;
+        target.set(p.x, p.y);
+        if (uniforms.uMouse.value.x > 50) uniforms.uMouse.value.copy(target);
+        hovering = true;
+        tilt.tx = p.nx * 0.28;
+        tilt.ty = -p.ny * 0.2;
         wake();
     }
     function onLeave(e) {
-        if (e.pointerType === 'mouse') state.lensTarget = 0;
+        if (e.pointerType !== 'mouse') return;
+        hovering = false;
+        tilt.tx = 0;
+        tilt.ty = 0;
     }
     function onDown(e) {
-        const [x, y] = toLocal(e);
-        state.pulseAt = state.t;
-        state.px = x; state.py = y;
+        const p = toPlane(e);
+        if (!p) return;
+        uniforms.uRipple.value.set(p.x, p.y, uniforms.uTime.value);
         if (e.pointerType !== 'mouse') {
-            // Touch: open the lens where they tapped, for a few seconds.
-            state.tx = state.mx = x;
-            state.ty = state.my = y;
-            state.lensTarget = 1;
-            state.holdUntil = state.t + 2.6;
+            // Touch: dissolve around the tap for a moment.
+            target.set(p.x, p.y);
+            uniforms.uMouse.value.copy(target);
+            hovering = true;
+            holdUntil = uniforms.uTime.value + 1.6;
         }
         frame.classList.add('was-touched');
         wake();
@@ -268,20 +234,25 @@ export async function mountPortrait(frame, { reducedMotion = false } = {}) {
         frame.addEventListener('pointerdown', onDown);
     }
 
-    // ---- loop: only while on screen and the tab is visible ----
-    let running = false, onScreen = false, raf = 0, last = 0, introStart = 0;
+    // ---- loop: runs only while on screen and the tab is visible ----
+    let onScreen = false, raf = 0, last = 0, started = false, introStart = 0;
 
     function tick(now) {
         const dt = Math.min((now - last) / 1000, 1 / 20);
         last = now;
-        state.t += dt;
-        if (state.started && state.intro < 1) state.intro = Math.min(1, (now - introStart) / 2800);
-        if (state.holdUntil && state.t > state.holdUntil) { state.lensTarget = 0; state.holdUntil = 0; }
-        const k = 1 - Math.exp(-dt * 9);
-        state.mx += (state.tx - state.mx) * k;
-        state.my += (state.ty - state.my) * k;
-        state.lens += (state.lensTarget - state.lens) * (1 - Math.exp(-dt * 7));
-        draw(state.t);
+        uniforms.uTime.value += dt;
+        if (started && uniforms.uProgress.value < 1) {
+            uniforms.uProgress.value = Math.min(1, (now - introStart) / 2600);
+        }
+        if (holdUntil && uniforms.uTime.value > holdUntil) { hovering = false; holdUntil = 0; }
+        mouseOn += ((hovering ? 1 : 0) - mouseOn) * (1 - Math.exp(-dt * 6));
+        uniforms.uMouseOn.value = mouseOn;
+        uniforms.uMouse.value.lerp(target, 1 - Math.exp(-dt * 10));
+        tilt.x += (tilt.tx - tilt.x) * (1 - Math.exp(-dt * 4));
+        tilt.y += (tilt.ty - tilt.y) * (1 - Math.exp(-dt * 4));
+        group.rotation.y = tilt.x + Math.sin(uniforms.uTime.value * 0.35) * 0.03;
+        group.rotation.x = tilt.y;
+        render();
         raf = requestAnimationFrame(tick);
     }
     function sync() {
@@ -299,8 +270,9 @@ export async function mountPortrait(frame, { reducedMotion = false } = {}) {
 
     const io = new IntersectionObserver(([entry]) => {
         onScreen = entry.isIntersecting;
-        if (onScreen && entry.intersectionRatio > 0.3 && !state.started) {
-            state.started = true;
+        // Start drawing once a good part of the photo is visible, so the visitor sees it arrive.
+        if (onScreen && entry.intersectionRatio > 0.3 && !started) {
+            started = true;
             introStart = performance.now();
         }
         sync();
@@ -311,6 +283,7 @@ export async function mountPortrait(frame, { reducedMotion = false } = {}) {
     document.addEventListener('visibilitychange', sync);
 
     resize();
+    render();
     frame.classList.add('is-signal');
 
     function dispose() {
@@ -319,9 +292,13 @@ export async function mountPortrait(frame, { reducedMotion = false } = {}) {
         io.disconnect();
         ro.disconnect();
         document.removeEventListener('visibilitychange', sync);
+        geo.dispose();
+        material.dispose();
+        renderer.dispose();
         canvas.remove();
         frame.classList.remove('is-signal');
     }
+    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); dispose(); }, { once: true });
     window.addEventListener('pagehide', (e) => { if (!e.persisted) dispose(); }, { once: true });
     return { dispose };
 }
